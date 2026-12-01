@@ -1,0 +1,15 @@
+name: paraformer
+channels:
+  - pytorch
+  - nvidia
+  - dglteam/label/cu118
+  - conda-forge
+dependencies:
+  - python=3.9
+  - pytorch=2.1.2
+  - pytorch-cuda=11.8
+  - dgl=1.1.2.cu118
+  - numpy<2          # PyTorch 2.1 is built against NumPy 1.x
+  - pandas
+  - scikit-learn
+  - matplotlib
