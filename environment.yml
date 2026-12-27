@@ -12,4 +12,5 @@ dependencies:
   - numpy<2          # PyTorch 2.1 is built against NumPy 1.x
   - pandas
   - scikit-learn
+  - xgboost
   - matplotlib

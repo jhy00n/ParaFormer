@@ -38,10 +38,16 @@ def write_random_design(path, rng, num_cells=40):
     pd.DataFrame(rng.random((len(pins), len(PIN_HEADER))), index=pd.Index(pins, name='name'),
                  columns=PIN_HEADER).to_csv(f'{path}/pin_feature.csv')
 
-    arcs = pd.DataFrame(rng.random((50, 6)), columns='fromMaxRise,fromMaxFall,fromMaxTran,toMaxRise,toMaxFall,toMaxTran'.split(','))
-    for step, scale in (('route', 1.0), ('paraformer_grad', 1.0), ('worse', 1.1)):
-        (arcs * scale).to_csv(f'{path}/{step}_wire_delay.csv', index=False)
-        (arcs * scale).to_csv(f'{path}/{step}_cell_delay.csv', index=False)
+    timing = 'fromMaxRise,fromMaxFall,fromMaxTran,toMaxRise,toMaxFall,toMaxTran'.split(',')
+    arcs = pd.DataFrame(rng.random((50, 6)), columns=timing)
+    arcs.insert(0, 'toPinName', [f'top/U{i}/A0' for i in range(50)])
+    arcs.insert(0, 'fromPinName', [f'top/U{i}/Y' for i in range(50)])
+    for step, scale in (('route', 1.0), ('paraformer_grad', 1.0), ('worse', 1.1), ('renamed', 1.0)):
+        scaled = arcs.assign(**{column: arcs[column] * scale for column in timing})
+        if step == 'renamed':
+            scaled['toPinName'] = scaled['toPinName'] + '_x'
+        scaled.to_csv(f'{path}/{step}_wire_delay.csv', index=False)
+        scaled.to_csv(f'{path}/{step}_cell_delay.csv', index=False)
         pd.DataFrame({'total_power': [2.0 * scale]}).to_csv(f'{path}/{step}_power.csv', index=False)
 
 
@@ -96,8 +102,9 @@ def check_grad_norm():
 
 if __name__ == '__main__':
     import dgl
+    import torch
     from main import TRAIN_DESIGNS, TEST_DESIGNS
-    from model import EDGE_TYPES
+    from model import EDGE_TYPES, net_graph
 
     check_grad_norm()
 
@@ -113,10 +120,32 @@ if __name__ == '__main__':
         assert graph.ndata['feat']['net'].shape == (39, 9) and graph.ndata['feat']['pin'].shape[1] == 6
         assert label['net'].shape == (39, 2)
 
-        for options in ([], ['--gradnorm']):
+        homo = net_graph(graph)
+        expected = dgl.metapath_reachable_graph(graph, ['nwp', 'pcp', 'pwn'])
+        assert homo.num_nodes() == 39 and set(zip(*map(torch.Tensor.tolist, homo.edges()))) == \
+            set(zip(*map(torch.Tensor.tolist, expected.edges())))
+
+        for options in ([], ['--gradnorm'], ['-m', 'hgnn'], ['-m', 'gnn']):
             run('predict/main.py', '-e', '10', '--num_workers', '0', *options, cwd=tmp)
-        run('predict/test.py', '-c', 'checkpoint/paraformer/run_0/10_epochs.pth', '-s', 'result/paraformer', cwd=tmp)
+        heads = {'res_lin1', 'res_lin2', 'cap_lin1', 'cap_lin2'}
+        layers = {'paraformer': heads | {'pin_lin', 'net_lin', 'conv1', 'conv2', 'tran1', 'tran2', 'ln1', 'ln2'},
+                  'hgnn': heads | {'pin_lin', 'net_lin', 'conv1', 'conv2'}, 'gnn': heads | {'net_lin', 'conv1', 'conv2'}}
+        for model, batch in (('paraformer', 2), ('hgnn', 4), ('gnn', 4)):
+            ckpt = torch.load(os.path.join(tmp, 'checkpoint', model, 'run_0', '10_epochs.pth'))
+            assert {key.split('.')[0] for key in ckpt['model_state_dict']} == layers[model], model
+            steps = {int(state['step']) for state in ckpt['optimizer_state_dict']['state'].values()}
+            assert steps == {10 * -(-len(TRAIN_DESIGNS) // batch)}, (model, steps)    # one graph per design
+        out = run('predict/test.py', '-c', 'checkpoint/paraformer/run_0/10_epochs.pth', '-s', 'result/paraformer', cwd=tmp)
+        assert [line.split('\t')[0] for line in out.splitlines()[-2:]] == ['Train avg.', 'Test avg.'], out
         run('predict/test.py', '-c', 'checkpoint/paraformer_grad/run_0/10_epochs.pth', '-s', 'result/paraformer_grad', cwd=tmp)
+        for model in ('hgnn', 'gnn'):
+            out = run('predict/test.py', '-m', model, '-c', f'checkpoint/{model}/run_0/10_epochs.pth', '-s', f'result/{model}',
+                      cwd=tmp)
+            assert out.splitlines()[-1].startswith('Test avg.'), out
+        out = run('predict/ml.py', '-s', 'result/ml', '--num_workers', '2', cwd=tmp)
+        assert out.splitlines()[-1].startswith('Test avg.') and len(out.splitlines()) == 1 + 13 + 2, out
+        pred = pd.read_csv(os.path.join(tmp, 'result', 'ml', 'keccak', OPTION + '.csv'))
+        assert list(pred.columns) == ['name', 'cap', 'res', 'cap_golden', 'res_golden'] and len(pred) == 39
 
         run('spef/get_spef_predict.py', '--data_dir', 'extracted', '--pred_dir', 'result/paraformer_grad', cwd=tmp)
         check_spef(os.path.join(tmp, 'extracted', 'keccak', OPTION),
@@ -124,8 +153,13 @@ if __name__ == '__main__':
 
         out = run('compare/compare_results.py', '--data_dir', 'extracted', '--prediction', 'paraformer_grad', cwd=tmp)
         assert out.splitlines()[1].split('\t')[1:] == ['1.0000', '1.0000', '0.00'], out
+        assert out.splitlines()[-1].split('\t') == ['Test avg.', '1.0000', '1.0000', '0.0000'], out
         out = run('compare/compare_results.py', '--data_dir', 'extracted', '--prediction', 'worse', cwd=tmp)
         wire_r2, cell_r2, power = map(float, out.splitlines()[1].split('\t')[1:])
         assert wire_r2 < 1 and wire_r2 == cell_r2 and abs(power - 10) < 0.01, out
+        renamed = subprocess.run([sys.executable, os.path.join(REPO, 'compare/compare_results.py'), '--data_dir', 'extracted',
+                                  '--prediction', 'renamed'], cwd=tmp, check=True, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, universal_newlines=True)
+        assert 'skipped' in renamed.stderr and renamed.stdout.splitlines()[1].split('\t')[1:3] == ['nan', 'nan'], renamed
 
     print('OK')

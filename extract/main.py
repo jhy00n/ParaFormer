@@ -1,3 +1,8 @@
+# This script was written and developed by CSDL students at POSTECH.
+# However, the underlying commands and reports are copyrighted by Cadence.
+# We thank Cadence for granting permission to share our research to help
+# promote and foster the next generation of innovators.
+
 """Feature and label extraction with Innovus for every P&R result.
 
 Expects the placed and the routed design of each P&R run as Innovus databases,
@@ -8,6 +13,7 @@ and writes to <out_dir>/<design>/<option>/
     route:     net_label.csv, pin_label.csv, cell_label.csv, route.spef
 """
 import os
+import sys
 import argparse
 import subprocess
 from multiprocessing.pool import ThreadPool
@@ -25,7 +31,11 @@ def run_innovus(task):
         f.write(script)
 
     print(run_dir, 'starts.')
-    subprocess.call('innovus -no_gui -init innovus_script.tcl -abort_on_error > /dev/null', shell=True, cwd=run_dir)
+    returncode = subprocess.call('innovus -no_gui -init innovus_script.tcl -abort_on_error > /dev/null',
+                                 shell=True, cwd=run_dir)
+    if returncode != 0:
+        print(run_dir, f'failed with exit code {returncode}, see innovus.log there.')
+    return returncode
 
 
 if __name__ == "__main__":
@@ -59,4 +69,7 @@ if __name__ == "__main__":
                 tasks.append((os.path.join(args.work_dir, f'{design}_{option}_{step}'), script))
 
     with ThreadPool(args.num_workers) as pool:
-        pool.map(run_innovus, tasks)
+        returncodes = pool.map(run_innovus, tasks)
+    num_failed = sum(returncode != 0 for returncode in returncodes)
+    if num_failed > 0:
+        sys.exit(f'{num_failed} of {len(tasks)} runs failed.')

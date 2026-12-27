@@ -8,7 +8,8 @@ import dgl
 
 from sklearn.metrics import r2_score
 from main import TRAIN_DESIGNS, TEST_DESIGNS, add_model_args, parse_args
-from model import ParaFormer
+from model import build_model
+from designs import print_averages
 
 
 def test(args, model):
@@ -18,6 +19,7 @@ def test(args, model):
     resistance in ohm.
     """
     print('design\tR2 res\tR2 cap\truntime (s)')
+    rows = {}
 
     for design in args.designs:
         design_path = os.path.join(args.dataset, design)
@@ -48,8 +50,10 @@ def test(args, model):
             labels.append(label)
 
         pred, label = np.concatenate(preds), np.concatenate(labels)
-        print(f"{design}\t{r2_score(label[:, 1], pred[:, 1]):1.4f}\t{r2_score(label[:, 0], pred[:, 0]):1.4f}\t"
-              f"{total_time / len(option_list):.4f}")
+        rows[design] = (r2_score(label[:, 1], pred[:, 1]), r2_score(label[:, 0], pred[:, 0]), total_time / len(option_list))
+        print(f"{design}\t{rows[design][0]:1.4f}\t{rows[design][1]:1.4f}\t{rows[design][2]:.4f}")
+
+    print_averages(rows)
 
 
 if __name__ == '__main__':
@@ -60,7 +64,7 @@ if __name__ == '__main__':
     parser.add_argument("--designs", nargs='+', default=TRAIN_DESIGNS + TEST_DESIGNS)
     args = parse_args(parser)
 
-    model = ParaFormer(args.in_net_feat, args.in_pin_feat, args.hidden_feat).to(args.device)
+    model = build_model(args)
     model.load_state_dict(torch.load(args.checkpoint, map_location=args.device)['model_state_dict'])
     model.eval()
     test(args, model)

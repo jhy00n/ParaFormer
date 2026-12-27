@@ -7,16 +7,17 @@ Steiner point (Eq. 6-7 of the paper), and the C of a segment is split evenly bet
 """
 import os
 import argparse
+import time
 import numpy as np
 import pandas as pd
 from multiprocessing import Pool
 
 HEADER = '''*SPEF "IEEE 1481-1998"
 *DESIGN "{design}"
-*DATE "Mon Jan  11 00:00:00 2024"
-*VENDOR "Cadence Design Systems, Inc."
-*PROGRAM "Innovus"
-*VERSION "21.16-s078_1"
+*DATE "{date}"
+*VENDOR "POSTECH CSDL"
+*PROGRAM "ParaFormer"
+*VERSION "1.0"
 *DESIGN_FLOW "PIN_CAP NONE" "NAME_SCOPE LOCAL"
 *DIVIDER /
 *DELIMITER :
@@ -25,8 +26,6 @@ HEADER = '''*SPEF "IEEE 1481-1998"
 *C_UNIT 1 PF
 *R_UNIT 1 OHM
 *L_UNIT 1 HENRY
-
-// MMMC spef file for corner 'default_rc_corner'
 
 '''
 
@@ -56,7 +55,7 @@ def make_spef(data_dir, pred_csv, spef_path, design):
     net_capacitances = pred['cap'].to_dict()    # fF
     net_resistances = pred['res'].to_dict()     # ohm
 
-    lines = [HEADER.format(design=design)]
+    lines = [HEADER.format(design=design, date=time.strftime('%a %b %d %H:%M:%S %Y'))]
     for net, in_pins in in_pins_in_net.items():
         if net not in net_capacitances:     # not a node of the graph (e.g. no post-route label)
             continue

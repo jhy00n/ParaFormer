@@ -7,15 +7,13 @@ import dgl
 from torch.optim.lr_scheduler import StepLR
 from dgl.dataloading import GraphDataLoader
 from sklearn.metrics import r2_score
-from model import ParaFormer
-
-# D1-D9 and D10-D13 of the paper
-TRAIN_DESIGNS = ['spi_top', 'usbf_top', 'aes_cipher_top', 'fpu', 'wb_conmax_top',
-                 'eth_top', 'ldpc_decoder_802_3an', 'des3', 'mpeg2_top']
-TEST_DESIGNS = ['pci_bridge32', 'keccak', 'vga_enh_top', 'tate_pairing']
+from model import MODELS, PAPER_BATCH, build_model
+from designs import TRAIN_DESIGNS, TEST_DESIGNS
 
 
 def add_model_args(parser):
+    parser.add_argument("-m", "--model", choices=sorted(MODELS), default='paraformer',
+                        help="ParaFormer, or the HGNN or GNN baseline of the paper")
     parser.add_argument("-d", "--device", type=int, default=0, help="GPU number, used if cuda is available")
     parser.add_argument("--dataset", type=str, default='./dataset', help="dataset path")
     parser.add_argument("--in_net_feat", type=int, default=9, help="number of input net features")
@@ -142,7 +140,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     add_model_args(parser)
     parser.add_argument("-e", "--epoch", type=int, default=100, help="number of train epochs")
-    parser.add_argument("-b", "--batch", type=int, default=4, help="number of graphs in a single batch")
+    parser.add_argument("-b", "--batch", type=int,
+                        help="number of graphs in a single batch (default: ParaFormer 2, HGNN and GNN 4)")
     parser.add_argument("-r", "--run_num", type=int, default=0, help="training run number")
     parser.add_argument("-s", "--start_epoch", type=int, default=0, help="resume from this epoch (multiple of 10)")
     parser.add_argument("--lr", type=float, default=0.001, help="learning rate")
@@ -152,8 +151,9 @@ if __name__ == '__main__':
     parser.add_argument("--num_workers", type=int, default=1, help="number of data loader workers")
     parser.add_argument("--gradnorm", action='store_true', help="balance the R and C losses with GradNorm")
     args = parse_args(parser)
+    args.batch = args.batch or PAPER_BATCH[args.model]
 
-    run = f"paraformer{'_grad' if args.gradnorm else ''}/run_{args.run_num}"
+    run = f"{args.model}{'_grad' if args.gradnorm else ''}/run_{args.run_num}"
     args.checkpoint = os.path.join(args.checkpoint, run)
     args.log = os.path.join(args.log, run)
     os.makedirs(args.checkpoint, exist_ok=True)
@@ -164,5 +164,5 @@ if __name__ == '__main__':
     test_loader = GraphDataLoader(load_dataset(args.dataset, TEST_DESIGNS), batch_size=args.batch, shuffle=False,
                                   num_workers=args.num_workers, collate_fn=collate_fn)
 
-    model = ParaFormer(args.in_net_feat, args.in_pin_feat, args.hidden_feat).to(args.device)
+    model = build_model(args)
     train(args, model, train_loader, test_loader)

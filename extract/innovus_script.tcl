@@ -1,3 +1,8 @@
+# This script was written and developed by CSDL students at POSTECH.
+# However, the underlying commands and reports are copyrighted by Cadence.
+# We thank Cadence for granting permission to share our research to help
+# promote and foster the next generation of innovators.
+
 #### Design Setting ####
 
 setMultiCpuUsage -localCpu 8
@@ -7,6 +12,12 @@ set DESIGN __DESIGN__
 set STEP __STEP__
 set TARGET_DIR __TARGET_DIR__
 source __SRC__
+
+#### get_nets and get_cells see only the top level of a hierarchical netlist.
+if { [llength [dbGet -e top.hInst.treeHInsts.insts]] > 0 } {
+	puts stderr "**ERROR: ${DESIGN} has a hierarchical netlist. Flatten it before the extraction."
+	exit 1
+}
 
 if { $STEP == "placement" } {
 	if {![file exists "${TARGET_DIR}/${DESIGN}.v"]} {
@@ -51,7 +62,7 @@ if { $STEP == "placement" } {
     set output_feature(cell_is_flop) 1
     set output_feature(cell_leakage) 1
     set output_feature(cell_switching) 1
-    set output_feature(cell_internel) 1
+    set output_feature(cell_internal) 1
 
     set has_pin_feature_file [file exists "${TARGET_DIR}/pin_feature.csv"]
     if { $has_pin_feature_file == 0 } {
@@ -101,7 +112,7 @@ if { $STEP == "placement" } {
     set output_feature(cell_is_flop) 1
     set output_feature(cell_leakage) 1
     set output_feature(cell_switching) 1
-    set output_feature(cell_internel) 1
+    set output_feature(cell_internal) 1
 
     set has_pin_feature_file [file exists "${TARGET_DIR}/pin_label.csv"]
     if { $has_pin_feature_file == 0 } {

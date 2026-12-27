@@ -1,3 +1,12 @@
+# Portions Copyright © 2022 Synopsys, Inc. All rights reserved. Portions of
+# these TCL scripts are proprietary to and owned by Synopsys, Inc. and may only
+# be used for internal use by educational institutions (including United States
+# government labs, research institutes and federally funded research and
+# development centers) on Synopsys tools for non-profit research, development,
+# instruction, and other non-commercial uses or as otherwise specifically set forth
+# by written agreement with Synopsys. All other use, reproduction, modification, or
+# distribution of these TCL scripts is strictly prohibited.
+
 """Timing and power analysis with PrimeTime for every P&R result and every SPEF.
 
 For each <data_dir>/<design>/<option>/<step>.spef it writes <step>_power.csv, <step>_wire_delay.csv
@@ -5,6 +14,7 @@ and <step>_cell_delay.csv next to the SPEF. "route" is the post-route SPEF writt
 the other steps are the SPEF files written by spef/get_spef_predict.py.
 """
 import os
+import sys
 import argparse
 import subprocess
 from multiprocessing.pool import ThreadPool
@@ -19,7 +29,10 @@ def run_primetime(task):
         f.write(script)
 
     print(run_dir, 'starts.')
-    subprocess.call('pt_shell -file primetime_script.tcl > pt_shell.log', shell=True, cwd=run_dir)
+    returncode = subprocess.call('pt_shell -file primetime_script.tcl > pt_shell.log', shell=True, cwd=run_dir)
+    if returncode != 0:
+        print(run_dir, f'failed with exit code {returncode}, see pt_shell.log there.')
+    return returncode
 
 
 if __name__ == "__main__":
@@ -56,4 +69,7 @@ if __name__ == "__main__":
                 tasks.append((os.path.join(args.work_dir, step, f'{design}_{option}'), script))
 
     with ThreadPool(args.num_workers) as pool:
-        pool.map(run_primetime, tasks)
+        returncodes = pool.map(run_primetime, tasks)
+    num_failed = sum(returncode != 0 for returncode in returncodes)
+    if num_failed > 0:
+        sys.exit(f'{num_failed} of {len(tasks)} runs failed.')
